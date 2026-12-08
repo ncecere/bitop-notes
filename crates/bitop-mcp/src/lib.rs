@@ -195,6 +195,12 @@ pub struct DailyNoteParams {
     pub append: Option<String>,
 }
 
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct ListActivityParams {
+    /// Max number of recent activity entries to return (default 50, max 500).
+    pub limit: Option<usize>,
+}
+
 fn default_true() -> bool {
     true
 }
@@ -312,7 +318,9 @@ impl BitopMcpServer {
     ) -> Result<CallToolResult, McpError> {
         let vault = Arc::clone(&self.vault);
         let note = run_blocking(move || {
-            vault.create_note(&p.path, &p.content, p.frontmatter.as_ref(), p.overwrite)
+            let note = vault.create_note(&p.path, &p.content, p.frontmatter.as_ref(), p.overwrite)?;
+            let _ = vault.record_activity("mcp", "create_note", Some(&note.path), &format!("Created '{}'", note.title));
+            Ok(note)
         })
         .await?;
         json_tool_result(&note)
@@ -325,7 +333,9 @@ impl BitopMcpServer {
     ) -> Result<CallToolResult, McpError> {
         let vault = Arc::clone(&self.vault);
         let note = run_blocking(move || {
-            vault.update_note(&p.path, &p.content, p.expected_revision.as_deref())
+            let note = vault.update_note(&p.path, &p.content, p.expected_revision.as_deref())?;
+            let _ = vault.record_activity("mcp", "update_note", Some(&note.path), &format!("Updated '{}'", note.title));
+            Ok(note)
         })
         .await?;
         json_tool_result(&note)
@@ -338,14 +348,22 @@ impl BitopMcpServer {
     ) -> Result<CallToolResult, McpError> {
         let vault = Arc::clone(&self.vault);
         let note = run_blocking(move || {
-            vault.edit_section(
+            let heading = p.heading.clone();
+            let note = vault.edit_section(
                 &p.path,
                 &p.heading,
                 &p.content,
                 p.mode,
                 p.create_if_missing,
                 p.expected_revision.as_deref(),
-            )
+            )?;
+            let _ = vault.record_activity(
+                "mcp",
+                "edit_section",
+                Some(&note.path),
+                &format!("Edited section '{heading}' in '{}'", note.title),
+            );
+            Ok(note)
         })
         .await?;
         json_tool_result(&note)
@@ -358,12 +376,14 @@ impl BitopMcpServer {
     ) -> Result<CallToolResult, McpError> {
         let vault = Arc::clone(&self.vault);
         let note = run_blocking(move || {
-            vault.append_to_note(
+            let note = vault.append_to_note(
                 &p.path,
                 &p.text,
                 p.expected_revision.as_deref(),
                 p.create_if_missing,
-            )
+            )?;
+            let _ = vault.record_activity("mcp", "append_to_note", Some(&note.path), &format!("Appended to '{}'", note.title));
+            Ok(note)
         })
         .await?;
         json_tool_result(&note)
@@ -376,7 +396,9 @@ impl BitopMcpServer {
     ) -> Result<CallToolResult, McpError> {
         let vault = Arc::clone(&self.vault);
         let note = run_blocking(move || {
-            vault.update_frontmatter(&p.path, &p.set, &p.remove, p.expected_revision.as_deref())
+            let note = vault.update_frontmatter(&p.path, &p.set, &p.remove, p.expected_revision.as_deref())?;
+            let _ = vault.record_activity("mcp", "update_frontmatter", Some(&note.path), &format!("Updated frontmatter on '{}'", note.title));
+            Ok(note)
         })
         .await?;
         json_tool_result(&note)
@@ -388,8 +410,17 @@ impl BitopMcpServer {
         Parameters(p): Parameters<MoveNoteParams>,
     ) -> Result<CallToolResult, McpError> {
         let vault = Arc::clone(&self.vault);
-        let res = run_blocking(move || vault.move_note(&p.old_path, &p.new_path, p.rewrite_links))
-            .await?;
+        let res = run_blocking(move || {
+            let res = vault.move_note(&p.old_path, &p.new_path, p.rewrite_links)?;
+            let _ = vault.record_activity(
+                "mcp",
+                "move_note",
+                Some(&res.new_path),
+                &format!("Moved '{}' -> '{}' ({} links rewritten)", res.old_path, res.new_path, res.links_rewritten),
+            );
+            Ok(res)
+        })
+        .await?;
         json_tool_result(&res)
     }
 
@@ -399,7 +430,21 @@ impl BitopMcpServer {
         Parameters(p): Parameters<DeleteNoteParams>,
     ) -> Result<CallToolResult, McpError> {
         let vault = Arc::clone(&self.vault);
-        let res = run_blocking(move || vault.delete_note(&p.path, p.permanent)).await?;
+        let res = run_blocking(move || {
+            let res = vault.delete_note(&p.path, p.permanent)?;
+            let _ = vault.record_activity(
+                "mcp",
+                "delete_note",
+                Some(&res.path),
+                if res.permanent {
+                    "Permanently deleted note"
+                } else {
+                    "Moved note to trash"
+                },
+            );
+            Ok(res)
+        })
+        .await?;
         json_tool_result(&res)
     }
 
@@ -410,7 +455,9 @@ impl BitopMcpServer {
     ) -> Result<CallToolResult, McpError> {
         let vault = Arc::clone(&self.vault);
         let note = run_blocking(move || {
-            vault.capture_inbox(&p.title, &p.content, &p.tags, p.source.as_deref())
+            let note = vault.capture_inbox(&p.title, &p.content, &p.tags, p.source.as_deref())?;
+            let _ = vault.record_activity("mcp", "capture_inbox", Some(&note.path), &format!("Captured '{}' to inbox", note.title));
+            Ok(note)
         })
         .await?;
         json_tool_result(&note)
@@ -422,7 +469,17 @@ impl BitopMcpServer {
         Parameters(p): Parameters<ArchiveNoteParams>,
     ) -> Result<CallToolResult, McpError> {
         let vault = Arc::clone(&self.vault);
-        let res = run_blocking(move || vault.archive_note(&p.path, p.rewrite_links)).await?;
+        let res = run_blocking(move || {
+            let res = vault.archive_note(&p.path, p.rewrite_links)?;
+            let _ = vault.record_activity(
+                "mcp",
+                "archive_note",
+                Some(&res.new_path),
+                &format!("Archived '{}' -> '{}'", res.old_path, res.new_path),
+            );
+            Ok(res)
+        })
+        .await?;
         json_tool_result(&res)
     }
 
@@ -433,10 +490,26 @@ impl BitopMcpServer {
     ) -> Result<CallToolResult, McpError> {
         let vault = Arc::clone(&self.vault);
         let note = run_blocking(move || {
-            vault.daily_note(p.date.as_deref(), p.folder.as_deref(), p.append.as_deref())
+            let had_append = p.append.as_deref().is_some_and(|s| !s.trim().is_empty());
+            let note = vault.daily_note(p.date.as_deref(), p.folder.as_deref(), p.append.as_deref())?;
+            if had_append {
+                let _ = vault.record_activity("mcp", "daily_note", Some(&note.path), &format!("Updated daily note '{}'", note.title));
+            }
+            Ok(note)
         })
         .await?;
         json_tool_result(&note)
+    }
+
+    #[tool(description = "List recent agent and user activity events recorded in the vault.")]
+    async fn list_activity(
+        &self,
+        Parameters(p): Parameters<ListActivityParams>,
+    ) -> Result<CallToolResult, McpError> {
+        let vault = Arc::clone(&self.vault);
+        let limit = p.limit.unwrap_or(50);
+        let items = run_blocking(move || vault.list_activity(limit)).await?;
+        json_tool_result(&items)
     }
 }
 

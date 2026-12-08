@@ -2,13 +2,14 @@
 
 # bitop-notes
 
-An agent-native, Obsidian-style Markdown vault built in Rust with first-class **MCP (Streamable HTTP)** support and configurable **PARA** organization.
+An agent-native, Obsidian-style Markdown vault built in Rust with first-class **MCP (Streamable HTTP)** support, configurable **PARA** organization, a mobile-first **Topcoat** web UI, and a REST/WebSocket API for the upcoming **GPUI** desktop client.
 
 ## Architecture
 
-- **`crates/bitop-core`** — Plain `.md` vault on disk, YAML frontmatter / `[[wikilink]]` / `#tag` / heading parser, rebuildable SQLite FTS5 + link graph index (`.bitop/index.db`), live filesystem watcher, atomic writes + SHA-256 optimistic locking, and PARA preset workflows (`capture_inbox`, `archive_note`, `para_overview`).
-- **`crates/bitop-mcp`** — Official `rmcp` MCP server exposing 17 note/graph/PARA tools plus `note:///<path>` and `vault:///overview` resources.
-- **`crates/bitop-server`** — Axum HTTP server hosting `/mcp` (Streamable HTTP), `/healthz`, `/readyz`, `/api/v1/overview`, and bearer-token auth. Designed to host the upcoming **Topcoat** web UI and serve the upcoming **GPUI** desktop app.
+- **`crates/bitop-core`** — Plain `.md` vault on disk, YAML frontmatter / `[[wikilink]]` / `#tag` / heading parser, rebuildable SQLite FTS5 + link graph + activity log (`.bitop/index.db`), live filesystem watcher, atomic writes + SHA-256 optimistic locking, and PARA preset workflows (`capture_inbox`, `archive_note`, `para_overview`).
+- **`crates/bitop-mcp`** — Official `rmcp` MCP server exposing 18 note/graph/PARA/activity tools plus `note:///<path>` and `vault:///overview` resources.
+- **`crates/bitop-web`** — Mobile-first **Topcoat** server-rendered Rust web app: PARA dashboard, quick capture to Inbox, rendered GFM Markdown with clickable `[[wikilinks]]`, full-text search, note editor with revision conflict checks, one-tap Archive/Trash, Agent Activity Log, and token cookie sign-in.
+- **`crates/bitop-server`** — Axum HTTP server combining `/mcp` (Streamable HTTP), `/api/v1/*` REST API + `/api/v1/events` WebSocket stream, `/healthz`, `/readyz`, bearer-token auth, and the mounted Topcoat web router.
 
 ## PARA Vault Layout (Configurable)
 
@@ -24,7 +25,7 @@ On first run, `bitop-server` creates `.bitop/config.toml` and scaffolds:
 ├── daily/         # Daily notes (YYYY-MM-DD.md)
 └── .bitop/
     ├── config.toml
-    ├── index.db   # Rebuildable SQLite FTS5 + link graph cache
+    ├── index.db   # Rebuildable SQLite FTS5 + link graph + activity cache
     └── trash/     # Soft-deleted notes
 ```
 
@@ -37,8 +38,10 @@ cargo run -p bitop-server
 ```
 
 Endpoints:
-- MCP (Streamable HTTP): `http://127.0.0.1:8080/mcp` (header `Authorization: Bearer dev-secret`)
-- Health / Readiness: `http://127.0.0.1:8080/healthz`, `http://127.0.0.1:8080/readyz`
+- **Topcoat Web UI:** `http://127.0.0.1:8080/` (sign in with `BITOP_API_TOKEN`, or open directly when unset)
+- **MCP (Streamable HTTP):** `http://127.0.0.1:8080/mcp` (`Authorization: Bearer dev-secret`)
+- **REST & WebSocket API:** `http://127.0.0.1:8080/api/v1/*` and `ws://127.0.0.1:8080/api/v1/events`
+- **Health / Readiness:** `http://127.0.0.1:8080/healthz`, `http://127.0.0.1:8080/readyz`
 
 ## Build Container & Deploy to Kubernetes
 

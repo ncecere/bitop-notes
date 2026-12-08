@@ -157,10 +157,21 @@ pub struct VaultStats {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ActivityEntry {
+    pub id: i64,
+    pub timestamp: i64,
+    pub actor: String,
+    pub action: String,
+    pub path: Option<String>,
+    pub summary: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum VaultEvent {
     NoteUpserted { path: String, revision: String },
     NoteDeleted { path: String },
     NoteMoved { old_path: String, new_path: String },
     Reindexed { note_count: usize },
+    ActivityLogged { entry: ActivityEntry },
 }

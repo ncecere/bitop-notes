@@ -7,17 +7,19 @@ WORKDIR /app
 COPY Cargo.toml Cargo.lock* ./
 COPY crates/bitop-core/Cargo.toml crates/bitop-core/Cargo.toml
 COPY crates/bitop-mcp/Cargo.toml crates/bitop-mcp/Cargo.toml
+COPY crates/bitop-web/Cargo.toml crates/bitop-web/Cargo.toml
 COPY crates/bitop-server/Cargo.toml crates/bitop-server/Cargo.toml
 
-RUN mkdir -p crates/bitop-core/src crates/bitop-mcp/src crates/bitop-server/src \
+RUN mkdir -p crates/bitop-core/src crates/bitop-mcp/src crates/bitop-web/src crates/bitop-server/src \
     && echo "pub fn _dummy() {}" > crates/bitop-core/src/lib.rs \
     && echo "pub fn _dummy() {}" > crates/bitop-mcp/src/lib.rs \
+    && echo "pub fn _dummy() {}" > crates/bitop-web/src/lib.rs \
     && echo "fn main() {}" > crates/bitop-server/src/main.rs \
     && cargo build --release --bin bitop-server \
-    && rm -rf crates/bitop-core/src crates/bitop-mcp/src crates/bitop-server/src
+    && rm -rf crates/bitop-core/src crates/bitop-mcp/src crates/bitop-web/src crates/bitop-server/src
 
 COPY crates crates
-RUN touch crates/bitop-core/src/lib.rs crates/bitop-mcp/src/lib.rs crates/bitop-server/src/main.rs \
+RUN touch crates/bitop-core/src/lib.rs crates/bitop-mcp/src/lib.rs crates/bitop-web/src/lib.rs crates/bitop-server/src/main.rs \
     && cargo build --release --bin bitop-server
 
 FROM debian:bookworm-slim AS runtime

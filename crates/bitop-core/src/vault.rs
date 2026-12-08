@@ -16,9 +16,9 @@ use crate::config::{ParaCategory, VaultConfig};
 use crate::error::{VaultError, VaultResult};
 use crate::index::{IndexedNoteInput, VaultIndex};
 use crate::model::{
-    Backlink, DeleteNoteResult, GraphNeighbors, ListNotesFilter, MoveNoteResult, Note,
-    NoteSummary, ParaBucketSummary, ParaOverview, SearchHit, SectionEditMode, TagCount, VaultEvent,
-    VaultStats,
+    ActivityEntry, Backlink, DeleteNoteResult, GraphNeighbors, ListNotesFilter, MoveNoteResult,
+    Note, NoteSummary, ParaBucketSummary, ParaOverview, SearchHit, SectionEditMode, TagCount,
+    VaultEvent, VaultStats,
 };
 use crate::parser::{
     edit_section as edit_markdown_section, parse_frontmatter, parse_markdown, render_document,
@@ -388,6 +388,25 @@ impl Vault {
 
     pub fn stats(&self) -> VaultResult<VaultStats> {
         self.index.stats(&self.root.display().to_string())
+    }
+
+    pub fn record_activity(
+        &self,
+        actor: &str,
+        action: &str,
+        path: Option<&str>,
+        summary: &str,
+    ) -> VaultResult<ActivityEntry> {
+        let ts = Utc::now().timestamp();
+        let entry = self.index.record_activity(ts, actor, action, path, summary)?;
+        let _ = self.events.send(VaultEvent::ActivityLogged {
+            entry: entry.clone(),
+        });
+        Ok(entry)
+    }
+
+    pub fn list_activity(&self, limit: usize) -> VaultResult<Vec<ActivityEntry>> {
+        self.index.list_activity(limit)
     }
 
     pub fn get_backlinks(&self, raw_path: &str) -> VaultResult<Vec<Backlink>> {

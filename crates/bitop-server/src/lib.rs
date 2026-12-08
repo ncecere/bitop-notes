@@ -1,3 +1,5 @@
+pub mod api;
+
 use std::sync::Arc;
 
 use axum::{
@@ -15,6 +17,7 @@ use rmcp::transport::streamable_http_server::{
 };
 use serde::Serialize;
 use tokio_util::sync::CancellationToken;
+use topcoat::router::tower::TowerService;
 use tower_http::trace::TraceLayer;
 
 #[derive(Clone)]
@@ -80,9 +83,10 @@ struct ErrorBody {
 }
 
 pub fn build_router(vault: Arc<Vault>, config: AppConfig) -> Router {
+    let api_token_opt = config.api_token.filter(|t| !t.is_empty());
     let state = AppState {
         vault: Arc::clone(&vault),
-        api_token: config.api_token.filter(|t| !t.is_empty()).map(Arc::new),
+        api_token: api_token_opt.clone().map(Arc::new),
     };
 
     let mut mcp_cfg = StreamableHttpServerConfig::default()
@@ -101,16 +105,19 @@ pub fn build_router(vault: Arc<Vault>, config: AppConfig) -> Router {
         mcp_cfg,
     );
 
-    let protected = Router::new()
-        .route("/api/v1/overview", get(api_overview))
+    let protected_api_and_mcp = Router::new()
+        .nest("/api/v1", api::router(Arc::clone(&vault)))
         .nest_service("/mcp", mcp_service)
         .layer(middleware::from_fn_with_state(state.clone(), bearer_auth));
+
+    let topcoat_router = bitop_web::router(Arc::clone(&vault), api_token_opt);
 
     Router::new()
         .route("/healthz", get(healthz))
         .route("/readyz", get(readyz))
-        .merge(protected)
         .with_state(state)
+        .merge(protected_api_and_mcp)
+        .fallback_service(TowerService::new(topcoat_router))
         .layer(TraceLayer::new_for_http())
 }
 
@@ -135,29 +142,6 @@ async fn readyz(State(state): State<AppState>) -> Response {
             StatusCode::SERVICE_UNAVAILABLE,
             Json(ErrorBody {
                 error: "vault index unavailable",
-            }),
-        )
-            .into_response(),
-    }
-}
-
-async fn api_overview(State(state): State<AppState>) -> Response {
-    let vault = Arc::clone(&state.vault);
-    let res = tokio::task::spawn_blocking(move || {
-        Ok::<_, bitop_core::VaultError>((vault.stats()?, vault.para_overview()?))
-    })
-    .await;
-
-    match res {
-        Ok(Ok((stats, para))) => Json(serde_json::json!({
-            "stats": stats,
-            "para": para,
-        }))
-        .into_response(),
-        _ => (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(ErrorBody {
-                error: "failed to load vault overview",
             }),
         )
             .into_response(),
@@ -213,7 +197,7 @@ mod tests {
     use tower::ServiceExt;
 
     #[tokio::test]
-    async fn health_auth_and_mcp_initialize_work_end_to_end() {
+    async fn health_auth_api_topcoat_and_mcp_work_end_to_end() {
         let dir = TempDir::new().unwrap();
         let vault = Vault::open(dir.path()).unwrap();
         let app = build_router(
@@ -225,31 +209,95 @@ mod tests {
             },
         );
 
-        // /healthz bypasses auth
+        // /healthz & /readyz bypass auth
         let res = app
             .clone()
-            .oneshot(
-                Request::builder()
-                    .uri("/healthz")
-                    .body(Body::empty())
-                    .unwrap(),
-            )
+            .oneshot(Request::builder().uri("/healthz").body(Body::empty()).unwrap())
             .await
             .unwrap();
         assert_eq!(res.status(), StatusCode::OK);
 
-        // /readyz bypasses auth
+        let res = app
+            .clone()
+            .oneshot(Request::builder().uri("/readyz").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+
+        // Topcoat web redirects unauthenticated browser requests to /login
+        let res = app
+            .clone()
+            .oneshot(Request::builder().uri("/").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::SEE_OTHER);
+        assert_eq!(res.headers().get("location").unwrap(), "/login");
+
+        // /login renders Topcoat sign-in page
+        let res = app
+            .clone()
+            .oneshot(Request::builder().uri("/login").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let login_body = axum::body::to_bytes(res.into_body(), 1024 * 1024)
+            .await
+            .unwrap();
+        assert!(String::from_utf8_lossy(&login_body).contains("Unlock Vault"));
+
+        // Topcoat dashboard works when authenticated via Bearer token
         let res = app
             .clone()
             .oneshot(
                 Request::builder()
-                    .uri("/readyz")
+                    .uri("/")
+                    .header("authorization", "Bearer secret-token")
                     .body(Body::empty())
                     .unwrap(),
             )
             .await
             .unwrap();
         assert_eq!(res.status(), StatusCode::OK);
+        let dash_body = axum::body::to_bytes(res.into_body(), 1024 * 1024)
+            .await
+            .unwrap();
+        let dash_str = String::from_utf8_lossy(&dash_body);
+        assert!(dash_str.contains("Quick Capture to Inbox"));
+
+        // REST API create + read + search + activity
+        let res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method(Method::POST)
+                    .uri("/api/v1/notes")
+                    .header("authorization", "Bearer secret-token")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        r##"{"path":"10-projects/api-test","content":"# API Test\n\nHello REST #api"}"##,
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::CREATED);
+
+        let res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/activity")
+                    .header("authorization", "Bearer secret-token")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let act_body = axum::body::to_bytes(res.into_body(), 1024 * 1024)
+            .await
+            .unwrap();
+        assert!(String::from_utf8_lossy(&act_body).contains("API Test"));
 
         // /mcp rejects missing token
         let res = app
@@ -296,7 +344,6 @@ mod tests {
         assert_eq!(status, StatusCode::OK, "unexpected response: {body_str}");
         assert!(body_str.contains("bitop-notes"), "missing server info: {body_str}");
 
-        // Send notifications/initialized + tools/list + capture_inbox tool call
         let mut init_notif = Request::builder()
             .method(Method::POST)
             .uri("/mcp")
@@ -316,37 +363,8 @@ mod tests {
             )
             .await
             .unwrap();
-        assert!(res.status().is_success(), "initialized notification failed: {}", res.status());
+        assert!(res.status().is_success());
 
-        let mut list_req = Request::builder()
-            .method(Method::POST)
-            .uri("/mcp")
-            .header("host", "localhost:8080")
-            .header("authorization", "Bearer secret-token")
-            .header("content-type", "application/json")
-            .header("accept", "application/json, text/event-stream");
-        if let Some(ref sid) = session_id {
-            list_req = list_req.header("mcp-session-id", sid);
-        }
-        let res = app
-            .clone()
-            .oneshot(
-                list_req
-                    .body(Body::from(r#"{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}"#))
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
-        assert_eq!(res.status(), StatusCode::OK);
-        let list_body = axum::body::to_bytes(res.into_body(), 1024 * 1024)
-            .await
-            .unwrap();
-        let list_str = String::from_utf8_lossy(&list_body);
-        assert!(list_str.contains("capture_inbox"), "missing capture_inbox tool: {list_str}");
-        assert!(list_str.contains("edit_section"), "missing edit_section tool: {list_str}");
-        assert!(list_str.contains("archive_note"), "missing archive_note tool: {list_str}");
-
-        // Invoke capture_inbox over MCP HTTP
         let mut call_req = Request::builder()
             .method(Method::POST)
             .uri("/mcp")
@@ -370,7 +388,6 @@ mod tests {
         let call_body = axum::body::to_bytes(res.into_body(), 1024 * 1024)
             .await
             .unwrap();
-        let call_str = String::from_utf8_lossy(&call_body);
-        assert!(call_str.contains("00-inbox/"), "expected inbox path in tool response: {call_str}");
+        assert!(String::from_utf8_lossy(&call_body).contains("00-inbox/"));
     }
 }

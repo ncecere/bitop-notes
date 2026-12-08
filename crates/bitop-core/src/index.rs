@@ -7,8 +7,8 @@ use serde_json::{Map, Value};
 
 use crate::error::VaultResult;
 use crate::model::{
-    Backlink, GraphEdge, GraphNeighbors, GraphNode, Heading, ListNotesFilter, NoteLink,
-    NoteSummary, SearchHit, TagCount, VaultStats,
+    ActivityEntry, Backlink, GraphEdge, GraphNeighbors, GraphNode, Heading, ListNotesFilter,
+    NoteLink, NoteSummary, SearchHit, TagCount, VaultStats,
 };
 use crate::parser::{ParsedNote, normalize_tag, strip_md_ext};
 
@@ -80,6 +80,16 @@ impl VaultIndex {
                 line INTEGER NOT NULL
             );
             CREATE INDEX IF NOT EXISTS idx_headings_note ON headings(note_path);
+
+            CREATE TABLE IF NOT EXISTS activity (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                timestamp INTEGER NOT NULL,
+                actor TEXT NOT NULL,
+                action TEXT NOT NULL,
+                path TEXT,
+                summary TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_activity_ts ON activity(timestamp DESC, id DESC);
             "#,
         )?;
         Ok(Self {
@@ -476,6 +486,57 @@ impl VaultIndex {
             .query_row("SELECT 1 FROM notes WHERE path = ?1", params![path], |r| r.get(0))
             .optional()?;
         Ok(found.is_some())
+    }
+
+    pub fn record_activity(
+        &self,
+        timestamp: i64,
+        actor: &str,
+        action: &str,
+        path: Option<&str>,
+        summary: &str,
+    ) -> VaultResult<ActivityEntry> {
+        let conn = self.conn.lock().expect("sqlite lock poisoned");
+        conn.execute(
+            "INSERT INTO activity (timestamp, actor, action, path, summary)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![timestamp, actor, action, path, summary],
+        )?;
+        let id = conn.last_insert_rowid();
+        Ok(ActivityEntry {
+            id,
+            timestamp,
+            actor: actor.to_string(),
+            action: action.to_string(),
+            path: path.map(String::from),
+            summary: summary.to_string(),
+        })
+    }
+
+    pub fn list_activity(&self, limit: usize) -> VaultResult<Vec<ActivityEntry>> {
+        let conn = self.conn.lock().expect("sqlite lock poisoned");
+        let capped = limit.clamp(1, 500) as i64;
+        let mut stmt = conn.prepare(
+            "SELECT id, timestamp, actor, action, path, summary
+             FROM activity
+             ORDER BY timestamp DESC, id DESC
+             LIMIT ?1",
+        )?;
+        let rows = stmt.query_map(params![capped], |row| {
+            Ok(ActivityEntry {
+                id: row.get(0)?,
+                timestamp: row.get(1)?,
+                actor: row.get(2)?,
+                action: row.get(3)?,
+                path: row.get(4)?,
+                summary: row.get(5)?,
+            })
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row?);
+        }
+        Ok(out)
     }
 }
 
