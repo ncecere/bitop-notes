@@ -1,0 +1,9 @@
+/target
+/vault
+**/*.rs.bk
+.bitop/
+.DS_Store
+.env
+*.db
+*.db-shm
+*.db-wal

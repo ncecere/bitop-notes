@@ -1,0 +1,9 @@
+target/
+.git/
+.bitop/
+vault/
+deploy/
+.DS_Store
+*.db
+*.db-shm
+*.db-wal

@@ -1,0 +1,72 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: bitop-notes
+  labels:
+    app.kubernetes.io/name: bitop-notes
+spec:
+  replicas: 1
+  # Single-writer SQLite + RWO PVC: Recreate avoids dual-pod mount contention.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: bitop-notes
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: bitop-notes
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+      containers:
+        - name: bitop-server
+          image: ghcr.io/ncecere/bitop-notes:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: BITOP_VAULT_PATH
+              value: /data/vault
+            - name: BITOP_BIND_ADDR
+              value: 0.0.0.0:8080
+            - name: BITOP_JSON_LOGS
+              value: "true"
+            # Set to your public Ingress hostname (e.g. "notes.example.com") or "*" behind a reverse proxy.
+            - name: BITOP_ALLOWED_HOSTS
+              value: "*"
+            - name: BITOP_API_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: bitop-notes-secret
+                  key: api-token
+          volumeMounts:
+            - name: vault
+              mountPath: /data/vault
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 15
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            initialDelaySeconds: 2
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+      volumes:
+        - name: vault
+          persistentVolumeClaim:
+            claimName: bitop-notes-vault

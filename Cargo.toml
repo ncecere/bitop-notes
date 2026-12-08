@@ -1,0 +1,41 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/bitop-core",
+    "crates/bitop-mcp",
+    "crates/bitop-server",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+authors = ["bitop-notes"]
+
+[workspace.dependencies]
+anyhow = "1.0"
+axum = "0.8"
+chrono = { version = "0.4", features = ["serde"] }
+clap = { version = "4.6", features = ["derive", "env"] }
+notify = "9.0"
+regex = "1.11"
+rmcp = { version = "3.12", features = ["server", "macros", "transport-streamable-http-server"] }
+rusqlite = { version = "0.43", features = ["bundled"] }
+schemars = "1.2"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+serde_yaml_ng = "0.10"
+sha2 = "0.11"
+tempfile = "3.27"
+thiserror = "2.0"
+tokio = { version = "1", features = ["full"] }
+tokio-util = "0.7"
+toml = "1.2"
+tower = "0.5"
+tower-http = { version = "0.7", features = ["cors", "trace"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+walkdir = "3.0"
+
+bitop-core = { path = "crates/bitop-core" }
+bitop-mcp = { path = "crates/bitop-mcp" }
