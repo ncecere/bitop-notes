@@ -5,7 +5,10 @@ use std::sync::Arc;
 use axum::{
     Json, Router,
     extract::{Request, State},
-    http::{StatusCode, header::AUTHORIZATION},
+    http::{
+        HeaderValue, StatusCode,
+        header::{AUTHORIZATION, HOST, ORIGIN},
+    },
     middleware::{self, Next},
     response::{IntoResponse, Response},
     routing::get,
@@ -63,6 +66,7 @@ impl AllowedHosts {
 struct AppState {
     vault: Arc<Vault>,
     api_token: Option<Arc<String>>,
+    allowed_hosts: AllowedHosts,
 }
 
 #[derive(Serialize)]
@@ -87,6 +91,7 @@ pub fn build_router(vault: Arc<Vault>, config: AppConfig) -> Router {
     let state = AppState {
         vault: Arc::clone(&vault),
         api_token: api_token_opt.clone().map(Arc::new),
+        allowed_hosts: config.allowed_hosts.clone(),
     };
 
     let mut mcp_cfg = StreamableHttpServerConfig::default()
@@ -105,9 +110,13 @@ pub fn build_router(vault: Arc<Vault>, config: AppConfig) -> Router {
         mcp_cfg,
     );
 
+    let mcp_router = Router::new()
+        .nest_service("/mcp", mcp_service)
+        .layer(middleware::from_fn_with_state(state.clone(), mcp_origin_guard));
+
     let protected_api_and_mcp = Router::new()
         .nest("/api/v1", api::router(Arc::clone(&vault)))
-        .nest_service("/mcp", mcp_service)
+        .merge(mcp_router)
         .layer(middleware::from_fn_with_state(state.clone(), bearer_auth));
 
     let topcoat_router = bitop_web::router(Arc::clone(&vault), api_token_opt);
@@ -118,6 +127,7 @@ pub fn build_router(vault: Arc<Vault>, config: AppConfig) -> Router {
         .with_state(state)
         .merge(protected_api_and_mcp)
         .fallback_service(TowerService::new(topcoat_router))
+        .layer(middleware::from_fn(security_headers))
         .layer(TraceLayer::new_for_http())
 }
 
@@ -188,6 +198,88 @@ fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
     diff == 0
 }
 
+/// Reject cross-origin browser requests to `/mcp` (DNS rebinding / CSRF defense per MCP Streamable HTTP spec).
+/// Non-browser clients that omit `Origin` are permitted.
+async fn mcp_origin_guard(
+    State(state): State<AppState>,
+    req: Request,
+    next: Next,
+) -> Response {
+    let Some(origin) = req.headers().get(ORIGIN).and_then(|v| v.to_str().ok()) else {
+        return next.run(req).await;
+    };
+    let origin_host = extract_origin_host(origin);
+    let req_host = req
+        .headers()
+        .get(HOST)
+        .and_then(|v| v.to_str().ok())
+        .map(strip_port);
+
+    let same_host = origin_host
+        .as_deref()
+        .zip(req_host)
+        .is_some_and(|(o, h)| o.eq_ignore_ascii_case(h));
+
+    let in_allowlist = match (&state.allowed_hosts, origin_host.as_deref()) {
+        (AllowedHosts::Any, Some(_)) => same_host,
+        (AllowedHosts::List(hosts), Some(oh)) => {
+            same_host || hosts.iter().any(|h| strip_port(h).eq_ignore_ascii_case(oh))
+        }
+        _ => false,
+    };
+
+    if !in_allowlist {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(ErrorBody {
+                error: "cross-origin MCP request rejected",
+            }),
+        )
+            .into_response();
+    }
+    next.run(req).await
+}
+
+fn extract_origin_host(origin: &str) -> Option<String> {
+    let rest = origin
+        .strip_prefix("https://")
+        .or_else(|| origin.strip_prefix("http://"))?;
+    let authority = rest.split('/').next()?;
+    let host = strip_port(authority);
+    if host.is_empty() {
+        None
+    } else {
+        Some(host.to_string())
+    }
+}
+
+fn strip_port(host: &str) -> &str {
+    if let Some(bracketed) = host.strip_prefix('[') {
+        bracketed.split(']').next().unwrap_or(host)
+    } else {
+        host.split(':').next().unwrap_or(host)
+    }
+}
+
+/// Attach strict security headers to all HTTP responses (XSS, MIME sniffing, clickjacking defense).
+async fn security_headers(req: Request, next: Next) -> Response {
+    let mut resp = next.run(req).await;
+    let headers = resp.headers_mut();
+    headers.insert(
+        "x-content-type-options",
+        HeaderValue::from_static("nosniff"),
+    );
+    headers.insert("x-frame-options", HeaderValue::from_static("DENY"));
+    headers.insert("referrer-policy", HeaderValue::from_static("same-origin"));
+    headers.insert(
+        "content-security-policy",
+        HeaderValue::from_static(
+            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https: http:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
+        ),
+    );
+    resp
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -245,7 +337,7 @@ mod tests {
             .unwrap();
         assert!(String::from_utf8_lossy(&login_body).contains("Unlock Vault"));
 
-        // Topcoat dashboard works when authenticated via Bearer token
+        // Authenticated / redirects to /welcome on an empty vault, and /welcome renders the Obsidian workspace
         let res = app
             .clone()
             .oneshot(
@@ -257,12 +349,26 @@ mod tests {
             )
             .await
             .unwrap();
+        assert_eq!(res.status(), StatusCode::SEE_OTHER);
+        assert_eq!(res.headers().get("location").unwrap(), "/welcome");
+
+        let res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/welcome")
+                    .header("authorization", "Bearer secret-token")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
         assert_eq!(res.status(), StatusCode::OK);
         let dash_body = axum::body::to_bytes(res.into_body(), 1024 * 1024)
             .await
             .unwrap();
         let dash_str = String::from_utf8_lossy(&dash_body);
-        assert!(dash_str.contains("Quick Capture to Inbox"));
+        assert!(dash_str.contains("File explorer"));
 
         // REST API create + read + search + activity
         let res = app
@@ -274,13 +380,38 @@ mod tests {
                     .header("authorization", "Bearer secret-token")
                     .header("content-type", "application/json")
                     .body(Body::from(
-                        r##"{"path":"10-projects/api-test","content":"# API Test\n\nHello REST #api"}"##,
+                        r##"{"path":"10-projects/api-test","content":"# API Test\n\n## Dup\n\nFirst\n\n## Dup\n\nSecond\n\n### Child\n\nChild body\n\nHello REST #api"}"##,
                     ))
                     .unwrap(),
             )
             .await
             .unwrap();
         assert_eq!(res.status(), StatusCode::CREATED);
+
+        // REST POST /api/v1/notes/section/{path} honors occurrence + include_subsections!
+        let res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method(Method::POST)
+                    .uri("/api/v1/notes/section/10-projects/api-test.md")
+                    .header("authorization", "Bearer secret-token")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        r##"{"heading":"Dup","content":"Replaced subtree","mode":"replace","occurrence":2,"include_subsections":true}"##,
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let sec_body = axum::body::to_bytes(res.into_body(), 1024 * 1024)
+            .await
+            .unwrap();
+        let sec_str = String::from_utf8_lossy(&sec_body);
+        assert!(sec_str.contains("First"));
+        assert!(sec_str.contains("Replaced subtree"));
+        assert!(!sec_str.contains("Child body"));
 
         let res = app
             .clone()

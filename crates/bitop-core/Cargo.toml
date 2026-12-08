@@ -6,7 +6,10 @@ license.workspace = true
 
 [dependencies]
 chrono.workspace = true
+comrak.workspace = true
 notify.workspace = true
+percent-encoding.workspace = true
+rand.workspace = true
 regex.workspace = true
 rusqlite.workspace = true
 schemars.workspace = true

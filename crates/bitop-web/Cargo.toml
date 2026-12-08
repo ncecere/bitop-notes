@@ -9,6 +9,7 @@ bitop-core.workspace = true
 chrono.workspace = true
 comrak.workspace = true
 percent-encoding.workspace = true
+rand.workspace = true
 regex.workspace = true
 serde.workspace = true
 serde_json.workspace = true

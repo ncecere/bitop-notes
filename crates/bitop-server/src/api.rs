@@ -35,7 +35,9 @@ fn map_error(err: VaultError) -> Response {
         VaultError::InvalidPath(_, _)
         | VaultError::InvalidFrontmatter(_)
         | VaultError::InvalidArgument(_)
-        | VaultError::SectionNotFound { .. } => (StatusCode::BAD_REQUEST, "bad_request"),
+        | VaultError::SectionNotFound { .. }
+        | VaultError::AmbiguousHeading { .. }
+        | VaultError::TextReplaceMismatch { .. } => (StatusCode::BAD_REQUEST, "bad_request"),
         _ => (StatusCode::INTERNAL_SERVER_ERROR, "internal_error"),
     };
     (
@@ -127,6 +129,9 @@ struct EditSectionBody {
     mode: SectionEditMode,
     #[serde(default)]
     create_if_missing: bool,
+    #[serde(default)]
+    include_subsections: bool,
+    occurrence: Option<usize>,
     expected_revision: Option<String>,
 }
 
@@ -181,6 +186,8 @@ pub fn router(vault: Arc<Vault>) -> Router {
         .route("/daily", post(daily_note))
         .route("/search", get(search_notes))
         .route("/tags", get(list_tags))
+        .route("/folders", get(list_folders))
+        .route("/graph", get(full_graph))
         .route("/graph/{*path}", get(graph_neighbors))
         .route("/activity", get(list_activity))
         .route("/events", get(events_ws))
@@ -279,20 +286,27 @@ async fn edit_section(
     let vault = Arc::clone(&state.vault);
     let note = run_vault(move || {
         let heading = body.heading.clone();
-        let note = vault.edit_section(
+        let opts = bitop_core::EditSectionOptions {
+            mode: body.mode,
+            create_if_missing: body.create_if_missing,
+            include_subsections: body.include_subsections,
+            occurrence: body.occurrence,
+        };
+        let (note, changed) = vault.edit_section_with_options_and_status(
             &path,
             &body.heading,
             &body.content,
-            body.mode,
-            body.create_if_missing,
+            &opts,
             body.expected_revision.as_deref(),
         )?;
-        let _ = vault.record_activity(
-            "api",
-            "edit_section",
-            Some(&note.path),
-            &format!("Edited section '{heading}' in '{}'", note.title),
-        );
+        if changed {
+            let _ = vault.record_activity(
+                "api",
+                "edit_section",
+                Some(&note.path),
+                &format!("Edited section '{heading}' in '{}'", note.title),
+            );
+        }
         Ok(note)
     })
     .await?;
@@ -307,7 +321,12 @@ async fn delete_note(
     let vault = Arc::clone(&state.vault);
     let res = run_vault(move || {
         let res = vault.delete_note(&path, q.permanent)?;
-        let _ = vault.record_activity("api", "delete_note", Some(&res.path), "Deleted note");
+        let summary = if res.permanent {
+            format!("Permanently deleted '{}'", res.title)
+        } else {
+            format!("Moved '{}' to trash", res.title)
+        };
+        let _ = vault.record_activity("api", "delete_note", Some(&res.path), &summary);
         Ok(res)
     })
     .await?;
@@ -427,6 +446,18 @@ async fn list_tags(State(state): State<ApiState>) -> Result<Json<Value>, Respons
     let vault = Arc::clone(&state.vault);
     let tags = run_vault(move || vault.list_tags()).await?;
     Ok(Json(serde_json::json!({ "tags": tags })))
+}
+
+async fn list_folders(State(state): State<ApiState>) -> Result<Json<Value>, Response> {
+    let vault = Arc::clone(&state.vault);
+    let folders = run_vault(move || vault.list_folders()).await?;
+    Ok(Json(serde_json::json!({ "folders": folders })))
+}
+
+async fn full_graph(State(state): State<ApiState>) -> Result<Json<bitop_core::VaultGraph>, Response> {
+    let vault = Arc::clone(&state.vault);
+    let graph = run_vault(move || vault.full_vault_graph()).await?;
+    Ok(Json(graph))
 }
 
 async fn graph_neighbors(

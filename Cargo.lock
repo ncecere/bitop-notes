@@ -248,7 +248,10 @@ name = "bitop-core"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "comrak",
  "notify",
+ "percent-encoding",
+ "rand 0.10.4",
  "regex",
  "rusqlite",
  "schemars",
@@ -269,6 +272,8 @@ name = "bitop-mcp"
 version = "0.1.0"
 dependencies = [
  "bitop-core",
+ "chrono",
+ "percent-encoding",
  "rmcp",
  "schemars",
  "serde",
@@ -310,6 +315,7 @@ dependencies = [
  "chrono",
  "comrak",
  "percent-encoding",
+ "rand 0.10.4",
  "regex",
  "serde",
  "serde_json",
@@ -2214,6 +2220,8 @@ version = "1.0.157"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
 dependencies = [
+ "foldhash",
+ "indexmap",
  "itoa",
  "memchr",
  "serde",

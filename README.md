@@ -6,10 +6,10 @@ An agent-native, Obsidian-style Markdown vault built in Rust with first-class **
 
 ## Architecture
 
-- **`crates/bitop-core`** — Plain `.md` vault on disk, YAML frontmatter / `[[wikilink]]` / `#tag` / heading parser, rebuildable SQLite FTS5 + link graph + activity log (`.bitop/index.db`), live filesystem watcher, atomic writes + SHA-256 optimistic locking, and PARA preset workflows (`capture_inbox`, `archive_note`, `para_overview`).
-- **`crates/bitop-mcp`** — Official `rmcp` MCP server exposing 18 note/graph/PARA/activity tools plus `note:///<path>` and `vault:///overview` resources.
-- **`crates/bitop-web`** — Mobile-first **Topcoat** server-rendered Rust web app: PARA dashboard, quick capture to Inbox, rendered GFM Markdown with clickable `[[wikilinks]]`, full-text search, note editor with revision conflict checks, one-tap Archive/Trash, Agent Activity Log, and token cookie sign-in.
-- **`crates/bitop-server`** — Axum HTTP server combining `/mcp` (Streamable HTTP), `/api/v1/*` REST API + `/api/v1/events` WebSocket stream, `/healthz`, `/readyz`, bearer-token auth, and the mounted Topcoat web router.
+- **`crates/bitop-core`** — Plain `.md` vault on disk, Comrak CommonMark/GFM AST heading & container parser, YAML frontmatter / `[[wikilink]]` / `#tag` / section editing with optimistic SHA-256 locking, rebuildable SQLite FTS5 + link graph + activity log (`.bitop/index.db`), live filesystem watcher, atomic writes, soft-delete trash with restore/purge, and PARA workflows (`capture_inbox`, `archive_note`, `daily_note`, `vault_overview`).
+- **`crates/bitop-mcp`** — Official `rmcp` Streamable HTTP MCP server exposing **26 tools**, **4 prompts**, the `note:///{+path}` resource template, and the `vault:///overview` resource with structured error hints and optimistic concurrency.
+- **`crates/bitop-web`** — Mobile-first **Topcoat** server-rendered Rust web app: Obsidian-grade light/dark themes, PARA explorer, Quick Switcher (`⌘K`), Quick Capture (`⌘J`), live split Markdown editor with autosave & revision conflict diff/reload, GFM Markdown with `[[wikilinks]]`, section embeds, footnotes, interactive tasks, zoomable/touch-enabled Vault Graph View, Backlinks, Outline, Trash restore/purge, Agent Activity Log, and token cookie sign-in.
+- **`crates/bitop-server`** — Axum HTTP server combining `/mcp` (Streamable HTTP), `/api/v1/*` REST API (including `POST /api/v1/notes/section/{path}` with `include_subsections` and `occurrence`) + `/api/v1/events` WebSocket stream, `/healthz`, `/readyz`, bearer-token auth, and the mounted Topcoat web router.
 
 ## PARA Vault Layout (Configurable)
 

@@ -18,8 +18,29 @@ pub enum VaultError {
         actual: String,
     },
 
-    #[error("section heading not found in '{path}': {heading}")]
-    SectionNotFound { path: String, heading: String },
+    #[error("section heading not found in '{path}': '{heading}'{available_hint}")]
+    SectionNotFound {
+        path: String,
+        heading: String,
+        available: Vec<String>,
+        available_hint: String,
+    },
+
+    #[error("ambiguous section heading in '{path}': '{heading}' matches {count} headings ({candidates_hint})")]
+    AmbiguousHeading {
+        path: String,
+        heading: String,
+        count: usize,
+        candidates: Vec<String>,
+        candidates_hint: String,
+    },
+
+    #[error("text replacement mismatch in '{path}': expected {expected} occurrence(s), found {found}")]
+    TextReplaceMismatch {
+        path: String,
+        expected: usize,
+        found: usize,
+    },
 
     #[error("invalid frontmatter: {0}")]
     InvalidFrontmatter(String),
