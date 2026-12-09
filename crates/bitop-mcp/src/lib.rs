@@ -54,7 +54,7 @@ pub struct BitopMcpServer {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct ListNotesParams {
-    /// Filter by PARA category (`inbox`, `projects`, `areas`, `resources`, `archive`, `daily`).
+    /// Filter by PARA category (`inbox`, `projects`, `areas`, `resources`, `archive`, `daily`, `people`).
     pub category: Option<ParaCategory>,
     /// Filter by vault-relative folder prefix (e.g. `10-projects/bitop`). Overrides `category` when set.
     pub folder: Option<String>,
@@ -1374,7 +1374,7 @@ impl BitopMcpServer {
         Ok(GetPromptResult::new(vec![PromptMessage::new_text(
             Role::User,
             format!(
-                "Please triage my PARA Inbox in `bitop-notes`.\n\nCurrent inbox items:\n{inbox_summary}\n\nFor each item, call `read_note` to inspect it, suggest the best PARA destination (`10-projects/`, `20-areas/`, `30-resources/`, or `40-archive/`), suggest helpful `[[wikilinks]]` and tags, and ask before moving."
+                "Please triage my PARA Inbox in `bitop-notes`.\n\nCurrent inbox items:\n{inbox_summary}\n\nFor each item, call `read_note` to inspect it, suggest the best PARA destination (`10-projects/`, `20-areas/`, `30-resources/`, `people/`, or `40-archive/`), suggest helpful `[[wikilinks]]` and tags, and ask before moving."
             ),
         )])
         .with_description("Guided PARA Inbox triage workflow"))

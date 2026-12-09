@@ -456,6 +456,7 @@ impl Vault {
             self.config.para.folder_for(ParaCategory::Projects),
             self.config.para.folder_for(ParaCategory::Areas),
             self.config.para.folder_for(ParaCategory::Resources),
+            self.config.para.folder_for(ParaCategory::People),
         ]
         .iter()
         .find_map(|prefix| {
@@ -3136,6 +3137,29 @@ mod tests {
         assert!(!created2);
         assert!(daily2.content.contains("- First item"));
         assert!(daily2.content.contains("- Second item"));
+
+        // People bucket is auto-scaffolded, classified, filterable, and archivable.
+        assert!(dir.path().join("people").is_dir());
+        let person = vault
+            .create_note(
+                "people/alice-smith.md",
+                "---\nrole: Staff Engineer\ntags:\n  - people\n---\n\n# Alice Smith\n\n## 1:1 Notes\n- Great pairing session.\n",
+                None,
+                false,
+            )
+            .unwrap();
+        assert_eq!(
+            vault.config().para.classify_path(&person.path),
+            Some(crate::ParaCategory::People)
+        );
+        let people_notes = vault
+            .list_notes(&ListNotesFilter {
+                category: Some(crate::ParaCategory::People),
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(people_notes.len(), 1);
+        assert_eq!(people_notes[0].title, "Alice Smith");
     }
 
     #[test]

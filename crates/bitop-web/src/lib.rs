@@ -295,6 +295,7 @@ fn category_label(cat: ParaCategory) -> &'static str {
         ParaCategory::Resources => "Resources",
         ParaCategory::Archive => "Archive",
         ParaCategory::Daily => "Daily",
+        ParaCategory::People => "People",
     }
 }
 
@@ -306,6 +307,7 @@ fn parse_category_slug(raw: &str) -> Option<ParaCategory> {
         "resources" => Some(ParaCategory::Resources),
         "archive" => Some(ParaCategory::Archive),
         "daily" => Some(ParaCategory::Daily),
+        "people" => Some(ParaCategory::People),
         _ => None,
     }
 }
@@ -552,7 +554,7 @@ async fn obsidian_shell(ws: WorkspaceShell, #[default] child: Child<'_>) -> Resu
                 <link rel="icon" type="image/svg+xml" href="/assets/icon.svg" />
                 <link rel="apple-touch-icon" href="/assets/icon.svg" />
                 <title>(doc_title)</title>
-                <link rel="stylesheet" href="/assets/app.css?v=23" />
+                <link rel="stylesheet" href="/assets/app.css?v=24" />
             </head>
             <body>
                 <a class="skip-link" href="#main-content">"Skip to content"</a>
@@ -605,6 +607,14 @@ async fn obsidian_shell(ws: WorkspaceShell, #[default] child: Child<'_>) -> Resu
                             class=(if active_ribbon == "inbox" { "ribbon-btn active" } else { "ribbon-btn" })
                         >
                             (Unescaped::new_unchecked(ICON_INBOX))
+                        </a>
+                        <a
+                            href="/browse?category=people"
+                            title="People"
+                            aria-label="People"
+                            class=(if active_ribbon == "people" { "ribbon-btn active" } else { "ribbon-btn" })
+                        >
+                            (Unescaped::new_unchecked(ICON_PEOPLE))
                         </a>
                         <a
                             href="/activity"
@@ -935,7 +945,7 @@ async fn obsidian_shell(ws: WorkspaceShell, #[default] child: Child<'_>) -> Resu
                     </form>
                 </dialog>
 
-                <script src="/assets/app.js?v=23"></script>
+                <script src="/assets/app.js?v=24"></script>
             </body>
         </html>
     })
@@ -1027,7 +1037,7 @@ async fn login_page(cx: &Cx) -> Result<impl View> {
                 <meta name="viewport" content="width=device-width, initial-scale=1" />
                 <meta name="theme-color" content="#1e1e1e" />
                 <title>"Unlock Vault — bitop-notes"</title>
-                <link rel="stylesheet" href="/assets/app.css?v=23" />
+                <link rel="stylesheet" href="/assets/app.css?v=24" />
             </head>
             <body>
                 <div class="login-shell">
@@ -1274,6 +1284,7 @@ async fn note_page(cx: &Cx) -> Result<Response> {
             let ribbon = match state.vault.config().para.classify_path(&note.path) {
                 Some(ParaCategory::Daily) => "daily",
                 Some(ParaCategory::Inbox) => "inbox",
+                Some(ParaCategory::People) => "people",
                 _ => "note",
             };
             (
@@ -1857,6 +1868,7 @@ async fn new_note_view(
     let tpl_meeting = format!("---\ndate: {today_str}\ntags:\n  - meeting\n---\n\n# Meeting Notes\n\n## Attendees\n- \n\n## Agenda\n- \n\n## Action Items\n- [ ] \n");
     let tpl_project = format!("---\nstatus: active\ncreated: {today_str}\ntags:\n  - project\n---\n\n# Project Title\n\n## Goal\n\n## Milestones\n- [ ] \n\n## Notes & Links\n");
     let tpl_rfc = format!("---\nstatus: draft\ndate: {today_str}\ntags:\n  - rfc\n  - architecture\n---\n\n# RFC: Title\n\n## Context\n\n## Proposal\n\n## Trade-offs\n\n## Open Questions\n- [ ] \n");
+    let tpl_person = format!("---\nrole: \ncompany: \nemail: \ncreated: {today_str}\ntags:\n  - people\n---\n\n# Full Name\n\n## Context\n\n## 1:1 Notes\n- {today_str}: \n\n## Action Items\n- [ ] \n");
 
     Ok(view! {
         obsidian_shell(
@@ -1901,6 +1913,7 @@ async fn new_note_view(
                             <button class="chip-btn" type="button" data-template-content=(tpl_meeting.as_str()) data-template-folder="00-inbox">"Meeting Notes"</button>
                             <button class="chip-btn" type="button" data-template-content=(tpl_project.as_str()) data-template-folder="10-projects">"Project Brief"</button>
                             <button class="chip-btn" type="button" data-template-content=(tpl_rfc.as_str()) data-template-folder="30-resources">"Technical RFC"</button>
+                            <button class="chip-btn" type="button" data-template-content=(tpl_person.as_str()) data-template-folder="people">"Person"</button>
                             for (tpl_title, tpl_body) in &custom_templates {
                                 <button class="chip-btn" type="button" data-template-content=(tpl_body.as_str())>(tpl_title.as_str())</button>
                             }
@@ -1957,10 +1970,19 @@ async fn new_note_page(cx: &Cx) -> Result<impl View> {
         format!("{}/", state.vault.config().para.folder_for(ParaCategory::Inbox))
     };
 
+    let initial_content = if q.category.as_deref().and_then(parse_category_slug) == Some(ParaCategory::People)
+        || q.folder.as_deref().map(|f| f.trim().trim_matches('/')) == Some(state.vault.config().para.folder_for(ParaCategory::People))
+    {
+        let today_str = Local::now().format("%Y-%m-%d").to_string();
+        format!("---\nrole: \ncompany: \nemail: \ncreated: {today_str}\ntags:\n  - people\n---\n\n# Full Name\n\n## Context\n\n## 1:1 Notes\n- {today_str}: \n\n## Action Items\n- [ ] \n")
+    } else {
+        String::new()
+    };
+
     Ok(view! {
         new_note_view(
             default_path: default_path,
-            initial_content: String::new(),
+            initial_content: initial_content,
             err_msg: q.err,
         )
     })
@@ -2059,10 +2081,10 @@ async fn browse_page(cx: &Cx) -> Result<impl View> {
         "All Notes".to_string()
     };
 
-    let active_ribbon = if category == Some(ParaCategory::Inbox) {
-        "inbox"
-    } else {
-        "browse"
+    let active_ribbon = match category {
+        Some(ParaCategory::Inbox) => "inbox",
+        Some(ParaCategory::People) => "people",
+        _ => "browse",
     };
 
     let state: &WebState = app_context(cx);
@@ -2315,6 +2337,7 @@ async fn graph_page(cx: &Cx) -> Result<impl View> {
                     <span><span class="legend-dot" style="background:#7dcfff"></span>"Resources"</span>
                     <span><span class="legend-dot" style="background:#898f9a"></span>"Archive"</span>
                     <span><span class="legend-dot" style="background:#ff7a90"></span>"Daily"</span>
+                    <span><span class="legend-dot" style="background:#2ac3de"></span>"People"</span>
                 </div>
             </div>
         )

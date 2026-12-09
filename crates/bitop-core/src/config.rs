@@ -15,6 +15,7 @@ pub enum ParaCategory {
     Resources,
     Archive,
     Daily,
+    People,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -28,6 +29,7 @@ pub struct ParaConfig {
     pub resources: String,
     pub archive: String,
     pub daily: String,
+    pub people: String,
 }
 
 impl Default for ParaConfig {
@@ -40,6 +42,7 @@ impl Default for ParaConfig {
             resources: "30-resources".to_string(),
             archive: "40-archive".to_string(),
             daily: "daily".to_string(),
+            people: "people".to_string(),
         }
     }
 }
@@ -53,6 +56,7 @@ impl ParaConfig {
             ParaCategory::Resources => self.resources.trim_matches('/'),
             ParaCategory::Archive => self.archive.trim_matches('/'),
             ParaCategory::Daily => self.daily.trim_matches('/'),
+            ParaCategory::People => self.people.trim_matches('/'),
         }
     }
 
@@ -67,6 +71,7 @@ impl ParaConfig {
             (ParaCategory::Resources, self.folder_for(ParaCategory::Resources)),
             (ParaCategory::Archive, self.folder_for(ParaCategory::Archive)),
             (ParaCategory::Daily, self.folder_for(ParaCategory::Daily)),
+            (ParaCategory::People, self.folder_for(ParaCategory::People)),
         ];
         for (cat, folder) in checks {
             if !folder.is_empty() && path.starts_with(&format!("{folder}/")) {
@@ -84,6 +89,7 @@ impl ParaConfig {
             (ParaCategory::Resources, self.folder_for(ParaCategory::Resources)),
             (ParaCategory::Archive, self.folder_for(ParaCategory::Archive)),
             (ParaCategory::Daily, self.folder_for(ParaCategory::Daily)),
+            (ParaCategory::People, self.folder_for(ParaCategory::People)),
         ]
     }
 }
@@ -139,7 +145,8 @@ impl VaultConfig {
              - `{}/`: Ongoing areas of responsibility (e.g. homelab, health, engineering, finances).\n\
              - `{}/`: Reference material, research, how-tos, and topic notes.\n\
              - `{}/`: Completed projects and inactive items (use `archive_note` to preserve links and metadata).\n\
-             - `{}/`: Daily journal notes (use `daily_note`).\n\n\
+             - `{}/`: Daily journal notes (use `daily_note`).\n\
+             - `{}/`: People profiles, teammates, contacts, and 1:1 notes (link with `[[Name]]` from meetings and daily notes).\n\n\
              Conventions:\n\
              - Avoid creating loose files in the vault root; place notes in the appropriate PARA folder or `{}/` when unsure.\n\
              - Use `[[wikilinks]]` to connect related notes and prefer `edit_section` over full-file overwrites.\n\
@@ -151,6 +158,7 @@ impl VaultConfig {
             self.para.resources,
             self.para.archive,
             self.para.daily,
+            self.para.people,
             self.para.inbox,
         )
     }

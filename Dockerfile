@@ -14,12 +14,13 @@ RUN mkdir -p crates/bitop-core/src crates/bitop-mcp/src crates/bitop-web/src cra
     && echo "pub fn _dummy() {}" > crates/bitop-core/src/lib.rs \
     && echo "pub fn _dummy() {}" > crates/bitop-mcp/src/lib.rs \
     && echo "pub fn _dummy() {}" > crates/bitop-web/src/lib.rs \
+    && echo "pub fn _dummy() {}" > crates/bitop-server/src/lib.rs \
     && echo "fn main() {}" > crates/bitop-server/src/main.rs \
     && cargo build --release --bin bitop-server \
     && rm -rf crates/bitop-core/src crates/bitop-mcp/src crates/bitop-web/src crates/bitop-server/src
 
 COPY crates crates
-RUN touch crates/bitop-core/src/lib.rs crates/bitop-mcp/src/lib.rs crates/bitop-web/src/lib.rs crates/bitop-server/src/main.rs \
+RUN touch crates/bitop-core/src/lib.rs crates/bitop-mcp/src/lib.rs crates/bitop-web/src/lib.rs crates/bitop-server/src/lib.rs crates/bitop-server/src/main.rs \
     && cargo build --release --bin bitop-server
 
 FROM debian:bookworm-slim AS runtime

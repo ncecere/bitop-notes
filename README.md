@@ -23,6 +23,7 @@ On first run, `bitop-server` creates `.bitop/config.toml` and scaffolds:
 ├── 30-resources/  # Reference topics & research
 ├── 40-archive/    # Completed/inactive notes (links auto-rewritten on archive)
 ├── daily/         # Daily notes (YYYY-MM-DD.md)
+├── people/        # People profiles, teammates, contacts & 1:1 notes
 └── .bitop/
     ├── config.toml
     ├── index.db   # Rebuildable SQLite FTS5 + link graph + activity cache
@@ -43,7 +44,15 @@ Endpoints:
 - **REST & WebSocket API:** `http://127.0.0.1:8080/api/v1/*` and `ws://127.0.0.1:8080/api/v1/events`
 - **Health / Readiness:** `http://127.0.0.1:8080/healthz`, `http://127.0.0.1:8080/readyz`
 
-## Build Container & Deploy to Kubernetes
+## Container Image (GHCR) & Kubernetes Deployment
+
+Every push to `main` (or a `v*` tag) runs CI (`clippy` + `cargo test`) and publishes a multi-arch (`linux/amd64`, `linux/arm64`) image to **GitHub Container Registry** via [`.github/workflows/docker.yml`](.github/workflows/docker.yml):
+
+```bash
+docker pull ghcr.io/ncecere/bitop-notes:latest
+```
+
+To build locally or deploy to Kubernetes:
 
 ```bash
 docker build -t ghcr.io/ncecere/bitop-notes:latest .

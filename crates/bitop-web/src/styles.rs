@@ -1922,7 +1922,7 @@ kbd {
 "#;
 
 pub const SW_JS: &str = r#"
-const CACHE_NAME = 'bitop-notes-v23';
+const CACHE_NAME = 'bitop-notes-v24';
 const STATIC_ASSETS = [
   '/assets/app.css',
   '/assets/app.js',
@@ -3521,7 +3521,8 @@ pub const APP_JS: &str = r#"
       '20-areas': '#44cf6e',
       '30-resources': '#7dcfff',
       '40-archive': '#898f9a',
-      'daily': '#ff7a90'
+      'daily': '#ff7a90',
+      'people': '#2ac3de'
     };
 
     let nodes = [];
